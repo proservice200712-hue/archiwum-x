@@ -1327,8 +1327,8 @@
   <div class="login-box">
     <div class="login-logo">ARCHIWUM <span>X</span></div>
     <div class="login-subtitle">System zarządzania eksponatami</div>
-    <input type="text" id="login-user" placeholder="Login (inicjały)" maxlength="3"
-      style="text-transform:uppercase; letter-spacing:2px; text-align:center; font-weight:700; font-size:1.1rem;"
+    <input type="text" id="login-user" placeholder="Login jak w INDEX (np. KG)" maxlength="30" autocapitalize="off" autocomplete="username"
+      style="text-align:center; font-weight:700; font-size:1.1rem;"
       onkeydown="if(event.key==='Enter')doLogin()">
     <input type="password" id="login-pass" placeholder="Hasło"
       onkeydown="if(event.key==='Enter')doLogin()">
@@ -1424,23 +1424,11 @@
 <!-- USER MANAGER MODAL -->
 <div class="modal-overlay" id="userModal" style="display:none">
   <div class="modal" style="max-width:440px">
-    <h2>👥 Zarządzanie użytkownikami</h2>
-    <p style="font-size:0.82rem;color:var(--gray);margin-bottom:16px">Dodawaj i usuwaj użytkowników aplikacji.</p>
+    <h2>👥 Użytkownicy</h2>
+    <p style="font-size:0.82rem;color:var(--gray);margin-bottom:16px">Konta są wspólne z INDEX i KUNA. Zakładasz je i zmieniasz hasła w INDEX → menu awatara → Użytkownicy; dostęp do Archiwum X i skrót ustawia się tam w „⚙ Funkcje”.</p>
     <div id="users-list" style="margin-bottom:16px"></div>
-    <div style="background:#f7fafc;border-radius:10px;padding:14px;margin-bottom:14px">
-      <div style="font-size:0.78rem;font-weight:700;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px">Dodaj nowego użytkownika</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <input type="text" id="new-user-login" placeholder="Login (max 3 znaki)" maxlength="3"
-          style="flex:1;min-width:100px;padding:8px 10px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:0.85rem;text-transform:uppercase;font-weight:700;letter-spacing:1px">
-        <input type="text" id="new-user-pass" placeholder="Hasło"
-          style="flex:2;min-width:140px;padding:8px 10px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:0.85rem">
-        <button class="btn btn-primary" onclick="addUser()">Dodaj</button>
-      </div>
-      <input type="text" id="new-user-note" placeholder="Do kogo należy? (np. Jan Kowalski — magazyn)" maxlength="60"
-        style="width:100%;margin-top:8px;padding:8px 10px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:0.85rem">
-      <div style="font-size:0.72rem;color:#a0aec0;margin-top:8px">Kolor awatara zostanie przypisany automatycznie. Notatka jest tylko informacyjna — widzi ją admin.</div>
-    </div>
-    <div style="text-align:right">
+    <div style="display:flex;justify-content:space-between;gap:8px">
+      <a class="btn btn-primary" href="../index/" target="_blank" rel="noopener" style="text-decoration:none">Otwórz INDEX</a>
       <button class="btn btn-gray" onclick="closeUserModal()">Zamknij</button>
     </div>
   </div>
@@ -2068,7 +2056,8 @@ function startEmbed() {
     embedOrigin = ev.origin;
     embedPrefill = ev.data.rec || {};
     embedRef = ev.data.ref || null;
-    const user = USERS.find(u => u.login === String(ev.data.user || '').toUpperCase());
+    const from = String(ev.data.user || '').toUpperCase();
+    const user = axSessionUser() || USERS.find(u => u.access && !u.old && (u.ixLogin.toUpperCase() === from || u.login === from));
     if (!user) {
       // login z INDEX nie istnieje w Archiwum X — zwykłe logowanie, formularz otworzy się po nim
       document.getElementById('loginOverlay').style.display = 'flex';
@@ -5913,45 +5902,59 @@ function stopScanner() {
 }
 
 // ==================== LOGIN SYSTEM ====================
-// USERS - admin może dodawać przez panel
-let USERS = [
-  { login: 'KG', password: 'Ingenium99*', color: '#38a169', label: 'KG', admin: true },
+// Konta są w INDEX (kolekcja index_users, wspólna z KUNA) i to INDEX jest nadrzędny: login, hasło, imię, kolor, administrator.
+// `ax` = skrót w Archiwum X (KG, DM, MM…) — podpis przy eksponatach i w historii, dzięki niemu stare wpisy zostają przy tych samych osobach.
+// `archx` = dostęp do Archiwum X. Stare konta Archiwum X (kolekcja users) działają tylko dopóki w INDEX nie ma konta z tym skrótem.
+const IX_SEED = [
+  { id: 'kg', login: 'KG', name: 'Krzysztof', admin: true, color: '#38a169', ax: 'KG', archx: true,
+    passHash: 'a7f92b0888667e855055b8f88e2b1b63ea5aac30d5cabac6ed1711926a100575' },
+  { id: 'dm', login: 'DM', name: 'Dima', admin: true, color: '#3182ce', ax: 'DM', archx: true,
+    passHash: '569a11f08559908735f8b8a9ab0fb04e9eeafde4dc1307af1813de954888f146' },
 ];
+const IX_ADMINS = ['kg', 'dm'];
+let USERS = [];   // { login: skrót, label, ixLogin, id, name, color, admin, access, passHash } albo stare konto { …, password, old }
+
+function axBuildUsers(ixRows, oldRows) {
+  const map = {};
+  IX_SEED.forEach(u => map[u.id] = { ...u });
+  ixRows.forEach(r => {
+    const seed = IX_SEED.find(x => x.id === r.id), u = map[r.id] = { ...(map[r.id] || {}), ...r };
+    if (seed && !r.passHash) u.passHash = seed.passHash;
+  });
+  const list = [], taken = new Set();
+  // najpierw administratorzy z kodu — nikt nie może przejąć ich skrótu
+  Object.values(map).sort((a, b) => IX_ADMINS.includes(b.id) - IX_ADMINS.includes(a.id)).forEach(u => {
+    const code = String(u.ax || '').trim().toUpperCase();
+    if (!code || taken.has(code)) return;
+    taken.add(code);
+    list.push({ id: u.id, login: code, label: code, ixLogin: u.login || u.id, name: u.name || '', color: u.color || '#718096',
+      admin: IX_ADMINS.includes(u.id) || !!u.admin, access: u.id === 'kg' || (!!u.archx && !u.viewer), passHash: u.passHash || '' });
+  });
+  oldRows.forEach(o => {
+    const code = String(o.login || '').toUpperCase();
+    if (!code || taken.has(code) || !o.password) return;
+    taken.add(code);
+    list.push({ login: code, label: code, ixLogin: '', name: o.note || '', color: o.color || '#718096', admin: false, access: true, password: o.password, old: true });
+  });
+  return list;
+}
 
 async function loadUsersFromFirebase() {
   if (demoMode) {
-    const saved = localStorage.getItem('archivum_users');
-    if (saved) USERS = JSON.parse(saved);
+    USERS = axBuildUsers([], JSON.parse(localStorage.getItem('archivum_users') || '[]'));
     return;
   }
-  try {
-    const snap = await db.collection(axCol('users')).get();
-    if (!snap.empty) {
-      const all = snap.docs.map(d => d.data());
-      const extra = all.filter(u => u.login !== 'KG');
-      const kg = all.find(u => u.login === 'KG');
-      USERS = [
-        // Hasło admina zostaje w kodzie; z bazy bierzemy tylko notatkę
-        { login: 'KG', password: 'Ingenium99*', color: '#38a169', label: 'KG', admin: true, note: (kg && kg.note) || '' },
-        ...extra
-      ];
-    }
-  } catch(e) { console.log('Users load error:', e); }
-}
-
-async function saveUserToFirebase(user) {
-  if (demoMode) {
-    localStorage.setItem('archivum_users', JSON.stringify(USERS));
-    return;
-  }
-  try {
-    await db.collection(axCol('users')).doc(user.login).set(user);
-  } catch(e) { console.log('User save error:', e); }
+  let ix = [], old = [];
+  try { ix = (await db.collection('index_users').get()).docs.map(d => ({ ...d.data(), id: d.id })); }
+  catch(e) { console.log('INDEX users load error:', e); }
+  try { old = (await db.collection(axCol('users')).get()).docs.map(d => d.data()); }
+  catch(e) { console.log('Users load error:', e); }
+  USERS = axBuildUsers(ix, old);
 }
 
 async function deleteUserFromFirebase(login) {
   if (demoMode) {
-    localStorage.setItem('archivum_users', JSON.stringify(USERS));
+    localStorage.setItem('archivum_users', JSON.stringify(USERS.filter(u => u.old)));
     return;
   }
   try {
@@ -5959,7 +5962,19 @@ async function deleteUserFromFirebase(login) {
   } catch(e) { console.log('User delete error:', e); }
 }
 
-const USER_COLORS = ['#38a169','#3182ce','#e53e3e','#d69e2e','#805ad5','#dd6b20','#319795','#d53f8c'];
+// hasło jak w INDEX: w bazie tylko skrót SHA-256
+async function axPassHash(id, pass) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('INDEX|' + String(id).trim().toLowerCase() + '|' + pass));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+// zalogowanie z INDEX / KUNA (ta sama domena, wspólna sesja)
+function axSessionUser() {
+  try {
+    const s = JSON.parse(localStorage.getItem('INDEX_SESSION') || 'null');
+    return (s && s.h && USERS.find(u => u.id === s.id && u.access && u.passHash === s.h)) || null;
+  } catch(e) { return null; }
+}
+
 let currentUser = null;
 let currentFilter = '';
 
@@ -5988,26 +6003,44 @@ function exitGuestMode() {
   setTimeout(() => { document.getElementById('login-user').focus(); }, 200);
 }
 
-function doLogin() {
-  const u = document.getElementById('login-user').value.trim().toUpperCase();
+function enterAx(user) {
+  currentUser = user;
+  guestMode = false;
+  setGuestUI(false);
+  document.getElementById('loginOverlay').style.display = 'none';
+  const av = document.getElementById('current-user-avatar');
+  document.getElementById('avatar-label').textContent = user.label;
+  av.style.background = user.color;
+  av.title = user.login + (user.name ? ' (' + user.name + ')' : '') + ' — menu (zmiany, użytkownicy, wyloguj)';
+  showToast('Witaj, ' + user.login + '! ✅', 'success');
+  loadAll();
+  if (EMBED && embedPrefill) embedOpen();
+}
+
+function loginError(msg) {
+  const e = document.getElementById('login-error');
+  e.textContent = msg;
+  e.style.display = 'block';
+  document.getElementById('login-pass').value = '';
+}
+
+// login: skrót z Archiwum X (KG), login z INDEX albo imię
+async function doLogin() {
+  const q = document.getElementById('login-user').value.trim().toUpperCase();
   const p = document.getElementById('login-pass').value;
-  const user = USERS.find(x => x.login === u && x.password === p);
-  if (user) {
-    currentUser = user;
-    guestMode = false;
-    setGuestUI(false);
-    document.getElementById('loginOverlay').style.display = 'none';
-    const av = document.getElementById('current-user-avatar');
-    document.getElementById('avatar-label').textContent = user.label;
-    av.style.background = user.color;
-    av.title = user.login + ' — menu (zmiany, użytkownicy, wyloguj)';
-    showToast('Witaj, ' + user.login + '! ✅', 'success');
-    loadAll();
-    if (EMBED && embedPrefill) embedOpen();
-  } else {
-    document.getElementById('login-error').style.display = 'block';
-    document.getElementById('login-pass').value = '';
+  const user = q && (USERS.find(x => x.login === q) || USERS.find(x => x.ixLogin.toUpperCase() === q) || USERS.find(x => !x.old && x.name.toUpperCase() === q));
+  if (!user || !p) return loginError('Nieprawidłowy login lub hasło');
+  let hash = '';
+  if (user.old) { if (user.password !== p) return loginError('Nieprawidłowy login lub hasło'); }
+  else {
+    hash = await axPassHash(user.id, p);
+    if (!user.passHash || hash !== user.passHash) return loginError('Nieprawidłowy login lub hasło (hasło takie jak w INDEX)');
+    if (!user.access) return loginError('To konto nie ma dostępu do Archiwum X — administrator nadaje go w INDEX → Użytkownicy');
+    try { localStorage.setItem('INDEX_SESSION', JSON.stringify({ id: user.id, h: hash })); } catch(e) {}
   }
+  document.getElementById('login-error').style.display = 'none';
+  document.getElementById('login-pass').value = '';
+  enterAx(user);
 }
 
 function showUserManager() {
@@ -6035,62 +6068,28 @@ function renderUserManager() {
   if (!list) return;
   list.innerHTML = USERS.map((u, i) => `
     <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #e2e8f0">
-      <div class="user-avatar" style="background:${u.color}">${u.label}</div>
+      <div class="user-avatar" style="background:${escAttr(u.color)}">${escAttr(u.label)}</div>
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:0.9rem">${u.login}</div>
-        <div style="font-size:0.75rem;color:#a0aec0">${u.admin ? '👑 Admin' : 'Użytkownik'}</div>
-        <input type="text" value="${escAttr(u.note)}" maxlength="60" placeholder="Do kogo należy? (notatka)"
-          onchange="setUserNote(${i}, this.value)"
-          title="Notatka informacyjna — do kogo należy ten login"
-          style="width:100%;margin-top:5px;padding:5px 8px;border:1px solid #e2e8f0;border-radius:6px;font-size:0.76rem;color:var(--gray);background:#f7fafc">
+        <div style="font-weight:700;font-size:0.9rem">${escAttr(u.name || u.login)}</div>
+        <div style="font-size:0.75rem;color:#a0aec0">${u.old ? '<b style="color:#dd6b20">stare konto Archiwum X — załóż je w INDEX ze skrótem ' + escAttr(u.login) + '</b>'
+          : 'login w INDEX: ' + escAttr(u.ixLogin) + ' · ' + (u.admin ? '👑 Admin' : 'Użytkownik') + (u.access ? '' : ' · bez dostępu')}</div>
       </div>
-      ${u.admin ? '' : `<button class="btn btn-danger btn-sm" onclick="removeUser(${i})">✕</button>`}
+      ${u.old ? `<button class="btn btn-danger btn-sm" onclick="removeUser(${i})" title="Usuń stare konto">✕</button>` : ''}
     </div>`).join('');
 }
 
-// Notatka „do kogo należy login" — zapisywana osobno, żeby nie przepisywać hasła
-async function setUserNote(idx, value) {
-  const u = USERS[idx];
-  if (!u) return;
-  u.note = value.trim();
-  if (demoMode) {
-    localStorage.setItem('archivum_users', JSON.stringify(USERS));
-  } else {
-    try {
-      await db.collection(axCol('users')).doc(u.login).set({ login: u.login, note: u.note }, { merge: true });
-    } catch(e) { console.log('Note save error:', e); showToast('Nie udało się zapisać notatki', 'error'); return; }
-  }
-  showToast('Zapisano notatkę dla ' + u.login + ' ✅', 'success');
-}
-
-function addUser() {
-  const login = document.getElementById('new-user-login').value.trim().toUpperCase();
-  const pass = document.getElementById('new-user-pass').value.trim();
-  if (!login || !pass) { showToast('Podaj login i hasło!', 'error'); return; }
-  if (login.length > 3) { showToast('Login max 3 znaki!', 'error'); return; }
-  if (USERS.find(u => u.login === login)) { showToast('Taki login już istnieje!', 'error'); return; }
-  const color = USER_COLORS[USERS.length % USER_COLORS.length];
-  const note = (document.getElementById('new-user-note').value || '').trim();
-  const newUser = { login, password: pass, color, label: login, admin: false, note };
-  USERS.push(newUser);
-  saveUserToFirebase(newUser);
-  document.getElementById('new-user-login').value = '';
-  document.getElementById('new-user-pass').value = '';
-  document.getElementById('new-user-note').value = '';
-  renderUserManager();
-  showToast('Dodano użytkownika ' + login + '! ✅', 'success');
-}
-
 function removeUser(idx) {
-  if (!confirm('Usunąć użytkownika ' + USERS[idx].login + '?')) return;
-  const removed = USERS.splice(idx, 1)[0];
-  deleteUserFromFirebase(removed.login);
+  const u = USERS[idx];
+  if (!u || !u.old || !confirm('Usunąć stare konto ' + u.login + '? Wpisy w historii zostaną.')) return;
+  USERS.splice(idx, 1);
+  deleteUserFromFirebase(u.login);
   renderUserManager();
   showToast('Usunięto!', 'success');
 }
 
 function doLogout() {
   if (!confirm('Wylogować się?')) return;
+  if (currentUser && currentUser.id) { try { localStorage.removeItem('INDEX_SESSION'); } catch(e) {} }   // sesja wspólna z INDEX i KUNA
   currentUser = null;
   document.getElementById('loginOverlay').style.display = 'flex';
   document.getElementById('login-user').value = '';
@@ -6159,6 +6158,8 @@ window.onload = async () => {
       return;
     }
 
+    const su = axSessionUser();
+    if (su) { enterAx(su); return; }
     setTimeout(() => { document.getElementById('login-user').focus(); }, 200);
     // loadAll wywoła się po zalogowaniu
   } catch(e) {
