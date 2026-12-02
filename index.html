@@ -916,6 +916,8 @@
   }
   .history-item:last-child { border-bottom: none; }
   .history-date { color: var(--gray); font-size: 0.75rem; }
+  .detail-authors { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 10px 20px 4px; color: var(--gray); font-size: 0.8rem; }
+  .detail-authors > span { display: inline-flex; align-items: center; gap: 2px; }
 
   /* Historia targów: przeciąganie na komputerze, strzałki zostają dla telefonu */
   .fair-grip {
@@ -1896,6 +1898,7 @@
         <h2 id="d-company">—</h2>
         <span id="d-status-badge" class="status-badge">—</span>
       </div>
+      <div id="d-authors" class="detail-authors"></div>
       <div class="detail-body">
         <div class="detail-grid">
           <div class="detail-field"><div class="lbl">Wymiary (S×W×G)</div><div class="val" id="d-dims">—</div></div>
@@ -4212,6 +4215,7 @@ async function saveRecord() {
 
   if (!editingId) {
     record.createdAt = new Date().toISOString();
+    record.createdBy = record.updatedBy;       // kto utworzył — zostaje na zawsze (edycja zmienia tylko updatedBy)
     record.number = (records.length + 1);
   }
 
@@ -4219,7 +4223,7 @@ async function saveRecord() {
     let savedId;
     if (editingId) {
       const idx = records.findIndex(r => r.id === editingId);
-      if (idx >= 0) records[idx] = { id: editingId, ...record };
+      if (idx >= 0) records[idx] = { id: editingId, ...(records[idx].createdBy ? { createdBy: records[idx].createdBy } : {}), ...record };
       savedId = editingId;
     } else {
       savedId = 'rec_' + Date.now();
@@ -4275,6 +4279,14 @@ async function axOffsetGet(url, name) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   } catch (e) { showToast('Nie udało się pobrać: ' + e.message, 'error'); }
 }
+// „Utworzył” i „Ostatnia zmiana” na karcie eksponatu (starsze eksponaty bez wpisu w historii nie mają znanego autora)
+function authorsHtml(r) {
+  const when = iso => iso ? new Date(iso).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+  const made = typeof r.createdAt === 'string' ? when(r.createdAt) : '', changed = typeof r.updatedAt === 'string' ? when(r.updatedAt) : '';
+  return `<span>Utworzył: ${r.createdBy ? getUserAvatar(r.createdBy) : '<em>&nbsp;brak danych</em>'}${made ? '&nbsp;· ' + made : ''}</span>`
+    + (r.updatedBy ? `<span>Ostatnia zmiana: ${getUserAvatar(r.updatedBy)}${changed ? '&nbsp;· ' + changed : ''}</span>` : '');
+}
+
 function showDetail(id) {
   const r = records.find(rec => rec.id === id);
   if (!r) return;
@@ -4303,6 +4315,8 @@ function showDetail(id) {
   const defD = statusDef(r.status);
   badgeEl.textContent = defD ? (defD.icon + ' ' + defD.label) : (r.status || '—');
   badgeEl.className = 'status-badge ' + (defD ? 'badge-' + defD.kolor : '');
+
+  document.getElementById('d-authors').innerHTML = authorsHtml(r);
 
   document.getElementById('d-dims').textContent = (r.thickness || r.width || r.height) ? `${r.width||'?'} × ${r.height||'?'} × ${r.thickness||'?'} ${r.dimUnit||'cm'}` : '—';
   document.getElementById('d-type').textContent = r.type || '—';
@@ -5478,8 +5492,8 @@ function tilePreviewHTML(r) {
   const when = r.updatedAt
     ? new Date(r.updatedAt).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : '';
-  const foot = (r.updatedBy || when)
-    ? `<div class="tt-foot">Ostatnia zmiana: ${escAttr(r.updatedBy || '—')}${when ? ' — ' + when : ''}</div>` : '';
+  const foot = (r.createdBy || r.updatedBy || when)
+    ? `<div class="tt-foot">${r.createdBy ? 'Utworzył: ' + escAttr(r.createdBy) + '<br>' : ''}Ostatnia zmiana: ${escAttr(r.updatedBy || '—')}${when ? ' — ' + when : ''}</div>` : '';
 
   return `<div class="tt-head">
       <span class="tt-name">${escAttr(recordTitleOf(r))}</span>
