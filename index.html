@@ -5951,7 +5951,7 @@ function axBuildUsers(ixRows, oldRows) {
     if (!code || taken.has(code)) return;
     taken.add(code);
     list.push({ id: u.id, login: code, label: code, ixLogin: u.login || u.id, name: u.name || '', color: u.color || '#718096',
-      admin: IX_ADMINS.includes(u.id) || !!u.admin, access: u.id === 'kg' || (!!u.archx && !u.viewer), passHash: u.passHash || '' });
+      admin: IX_ADMINS.includes(u.id) || !!u.admin, manager: !!u.manager, access: u.id === 'kg' || (!!u.archx && !u.viewer), passHash: u.passHash || '' });
   });
   oldRows.forEach(o => {
     const code = String(o.login || '').toUpperCase();
@@ -6095,7 +6095,7 @@ function renderUserManager() {
       <div style="flex:1;min-width:0">
         <div style="font-weight:700;font-size:0.9rem">${escAttr(u.name || u.login)}</div>
         <div style="font-size:0.75rem;color:#a0aec0">${u.old ? '<b style="color:#dd6b20">stare konto Archiwum X — załóż je w INDEX ze skrótem ' + escAttr(u.login) + '</b>'
-          : 'login w INDEX: ' + escAttr(u.ixLogin) + ' · ' + (u.admin ? '👑 Admin' : 'Użytkownik') + (u.access ? '' : ' · bez dostępu')}</div>
+          : 'login w INDEX: ' + escAttr(u.ixLogin) + ' · ' + (u.admin ? '👑 Admin' : u.manager ? 'Manager' : 'Użytkownik') + (u.access ? '' : ' · bez dostępu')}</div>
       </div>
       ${u.old ? `<button class="btn btn-danger btn-sm" onclick="removeUser(${i})" title="Usuń stare konto">✕</button>` : ''}
     </div>`).join('');
