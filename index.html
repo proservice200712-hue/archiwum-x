@@ -1395,6 +1395,7 @@
       <h2 style="flex:1;margin:0">📷 Skanuj kod QR</h2>
       <button class="btn btn-danger btn-sm" onclick="stopScanner()" title="Wróć do listy">← Wróć</button>
     </div>
+    <button class="btn btn-gray" id="scan-letter-btn" onclick="letterFromScanner()" style="width:100%;justify-content:center;margin-bottom:10px">🔤 Bez kodu? Rozpoznaj literę po kształcie</button>
     <p style="font-size:0.82rem;color:var(--gray);margin-bottom:12px">Skieruj kamerę na kod QR eksponatu.</p>
     <div id="serial-controls" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;background:#f7fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px">
       <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;font-weight:600;cursor:pointer">
@@ -1471,6 +1472,7 @@
   <div class="header-btns" style="align-items:center;gap:6px">
     <button class="btn btn-primary btn-sm no-print" id="btn-new" onclick="showNewForm()">+ Nowy</button>
     <button class="btn btn-ghost btn-sm no-print" onclick="showScanner()">Skanuj QR</button>
+    <button class="btn btn-ghost btn-sm no-print hb-desktop" id="btn-letter" onclick="openLetterScan()" title="Zrób zdjęcie luźnej litery — program wskaże, do czego może należeć">🔤 Litera</button>
     <button class="btn btn-ghost btn-sm no-print" id="btn-qr-print" onclick="openQRMenu()" title="Drukuj wiele: karty / QR / Mini QR">Drukuj</button>
     <button class="btn btn-ghost btn-sm no-print hb-mobile" id="btn-status" onclick="toggleStatusMenu(event)"
       title="Pokaż tylko wybrany status"><span id="btn-status-label">Status</span></button>
@@ -5320,6 +5322,7 @@ function toggleHdrMenu(ev) {
   let html = currentUser ? `<div class="hm-title">${currentUser.login}</div>` : '';
 
   if (onPhone) {
+    html += `<button onclick="closeHdrMenu();openLetterScan()">🔤 Rozpoznaj literę</button>`;
     html += `<button onclick="closeHdrMenu();toggleFiltersPanel(true)">🔍 Szukaj i filtry</button>`;
     html += `<button onclick="closeHdrMenu();showCatalogManager()">📁 Katalogi</button>`;
     html += `<div class="hm-sep"></div>`;
@@ -5896,6 +5899,12 @@ function setCameraZoom(v) {
   } catch (e) {}
 }
 
+// ze skanera QR do rozpoznawania litery: najpierw zwolnij kamerę
+function letterFromScanner() {
+  const go = () => { scannerInstance = null; document.getElementById('scannerModal').style.display = 'none'; openLetterScan(); };
+  if (scannerInstance) scannerInstance.stop().then(go).catch(go); else go();
+}
+
 function stopScanner() {
   const finish = () => {
     document.getElementById('scannerModal').style.display = 'none';
@@ -5997,7 +6006,7 @@ let guestMode = false;
 
 function setGuestUI(on) {
   // W trybie gościa ukryj wszystko poza skanowaniem
-  ['btn-new','btn-qr-print','btn-group','btn-burger','btn-filters','btn-catalogs','btn-status'].forEach(id => {
+  ['btn-new','btn-qr-print','btn-group','btn-burger','btn-filters','btn-catalogs','btn-status','btn-letter','scan-letter-btn'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('guest-hidden', on);
   });
@@ -6325,5 +6334,6 @@ function lbZoomAt(factor, cx, cy) {
   });
 })();
 </script>
+<script src="litery.js?v=1"></script>
 </body>
 </html>
