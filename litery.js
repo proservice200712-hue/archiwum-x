@@ -8,7 +8,7 @@
 
   const N = 32;               // siatka opisu kształtu N×N
   const FIT = 30;             // dłuższy bok kształtu w siatce
-  const VER = 'k3';           // zmiana algorytmu = nowy indeks
+  const VER = 'k4';           // zmiana algorytmu = nowy indeks (k4: na print screenach tylko obszar objęty wymiarami, bez opisów)
   const REF_W = 800;          // szerokość zdjęć wzorcowych
   const Q_W = 600;            // dłuższy bok zdjęcia litery
 
@@ -187,7 +187,52 @@
     return [best[1] / best[0], best[2] / best[0], best[3] / best[0]];
   }
 
-  function extractShapes(canvas) {
+  // Linie wymiarowe na print screenie: długie, cienkie (do 3 px) kreski poziome i pionowe; przerwa na liczbę wymiaru (np. „590”) jest łączona.
+  // Zwraca obszar elementu: zakres x najdłuższej poziomej i zakres y najdłuższej pionowej (null, gdy wymiarów nie ma).
+  function dimBox(d, w, h) {
+    const bg = dominantBorder(d, w, h), ink = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) { const j = i * 4; ink[i] = Math.max(Math.abs(d[j] - bg[0]), Math.abs(d[j + 1] - bg[1]), Math.abs(d[j + 2] - bg[2])) > 40 ? 1 : 0; }
+    const lines = (horiz) => {
+      const L = horiz ? w : h, M = horiz ? h : w, segs = [], at = (a, b) => horiz ? ink[b * w + a] : ink[a * w + b];
+      for (let b = 3; b < M - 3; b++) {
+        let s = -1, gap = 0;
+        for (let a = 0; a <= L; a++) {
+          const on = a < L && at(a, b) && !(at(a, b - 3) && at(a, b + 3));       // cienka kreska: 3 px dalej w poprzek już tło
+          if (on) { if (s < 0) s = a; gap = 0; }
+          else if (s >= 0 && ++gap > 2) { const e = a - gap; if (e - s >= Math.max(10, L * 0.035)) segs.push({ b, s, e }); s = -1; gap = 0; }
+        }
+      }
+      // ta sama linia: sąsiednie wiersze i odcinki przedzielone liczbą wymiaru
+      segs.sort((p, q) => p.b - q.b || p.s - q.s);
+      const out = [];
+      for (const g of segs) {
+        // dwie połówki podobnej długości z liczbą pośrodku (np. 4800) — przerwa może być szersza
+        const gapOk = x => { const lx = x.e - x.s, lg = g.e - g.s, sim = Math.min(lx, lg) / Math.max(lx, lg) >= 0.5, gp = Math.max(L * 0.15, (sim ? 1.5 : 0.6) * lx); return g.s <= x.e + gp && g.e >= x.s - gp; };
+        const o = out.find(x => Math.abs(x.b - g.b) <= 3 && gapOk(x));
+        if (o) { o.s = Math.min(o.s, g.s); o.e = Math.max(o.e, g.e); o.b = g.b; } else out.push({ ...g });
+      }
+      return out.filter(x => x.e - x.s >= L * 0.15).sort((p, q) => (q.e - q.s) - (p.e - p.s));
+    };
+    const H = lines(true).slice(0, 6), V = lines(false).slice(0, 6);
+    if (!H.length && !V.length) return null;
+    // para wymiarów: pionowy stoi z boku elementu (przy początku albo końcu poziomego), poziomy nad albo pod nim — kreska w środku rysunku to nie wymiar
+    let hb = H[0] || null, vb = null, best = -1;
+    // linia pomocnicza wymiaru (prostopadła kreska na końcu drugiego wymiaru, dochodząca do niego) to nie wymiar
+    const ext = (l, m) => (Math.abs(l.b - m.s) <= 6 || Math.abs(l.b - m.e) <= 6) && l.s <= m.b + 4 && l.e >= m.b - 4;
+    for (const a2 of H) for (const v of V) {
+      if (ext(v, a2) || ext(a2, v)) continue;
+      const hw = a2.e - a2.s, vh = v.e - v.s;
+      // wymiar pionowy leży z boku poziomego (nie w środku — tam są kreski liter), poziomy pod albo nad pionowym
+      const vSide = v.b <= a2.s + hw * 0.03 || v.b >= a2.e - hw * 0.03, hSide = a2.b <= v.s + vh * 0.05 || a2.b >= v.e - vh * 0.05;
+      if (vSide && hSide && hw + vh > best) { best = hw + vh; hb = a2; vb = v; }
+    }
+    if (!H.length && V.length) vb = V[0];
+    // zapas na groty strzałek (gruba część linii nie jest liczona jako kreska)
+    const mx = Math.max(w * 0.02, hb ? (hb.e - hb.s) * 0.06 : 0), my = Math.max(h * 0.02, vb ? (vb.e - vb.s) * 0.06 : 0);
+    return { x0: hb ? hb.s - mx : 0, x1: hb ? hb.e + mx : w, y0: vb ? vb.s - my : 0, y1: vb ? vb.e + my : h, hasV: !!vb, hasH: !!hb };
+  }
+
+  function extractShapes(canvas, screen) {
     const w = canvas.width, h = canvas.height, d = ctx2d(canvas).getImageData(0, 0, w, h).data;
     const diff = (i, j) => { i *= 4; j *= 4; return Math.max(Math.abs(d[i] - d[j]), Math.abs(d[i + 1] - d[j + 1]), Math.abs(d[i + 2] - d[j + 2])); };
     const found = [];
@@ -221,6 +266,15 @@
     const B = components(w, h, i => ink[i], () => true);
     take(B.lab, B.list);
 
+    // print screen z wymiarami: liczy się tylko element objęty wymiarami — opisy materiałów, liczby wymiarów i znaczniki obok odpadają
+    const box = screen ? dimBox(d, w, h) : null;
+    if (box) {
+      const inside = f => { const cx = (f.c.x0 + f.c.x1) / 2, cy = (f.c.y0 + f.c.y1) / 2; return cx >= box.x0 && cx <= box.x1 && cy >= box.y0 && cy <= box.y1; };
+      for (let i = found.length - 1; i >= 0; i--) if (!inside(found[i])) found.splice(i, 1);
+      // w obszarze: drobny druk (litery opisów wpadające w obszar wymiarów) — dużo niższy niż wymiarowany element
+      const bh = box.hasV ? box.y1 - box.y0 : Math.max(1, ...found.map(f => f.bh));
+      for (let i = found.length - 1; i >= 0; i--) if (Math.max(found[i].bw, found[i].bh) < bh * 0.12) found.splice(i, 1);
+    }
     found.sort((p, q) => q.c.area - p.c.area);
     const out = [];
     for (const f of found) {
@@ -418,18 +472,19 @@
   function sources() {
     const list = [];
     for (const r of records) {
-      if (r.photoScreen) list.push({ url: r.photoScreen, rec: r });
+      if (r.photoScreen) list.push({ url: r.photoScreen, rec: r, screen: true });
       if (r.photoCamera) list.push({ url: r.photoCamera, rec: r });
     }
     for (const name of catalogNames) {
       const url = catalogMeta[name] && catalogMeta[name].image;
-      if (url) list.push({ url, cat: name });
+      if (url) list.push({ url, cat: name, screen: true });
     }
     return list;
   }
 
   async function buildIndex(progress) {
-    const urls = [...new Set(sources().map(s => s.url))].filter(u => !L.index.has(u));
+    const src = sources(), isScreen = new Set(src.filter(s => s.screen).map(s => s.url));
+    const urls = [...new Set(src.map(s => s.url))].filter(u => !L.index.has(u));
     let done = 0, failed = 0;
     const total = urls.length;
     const worker = async () => {
@@ -439,7 +494,7 @@
         let shapes = u.startsWith('data:') ? null : await dbGet(key);
         if (!shapes) {
           try {
-            shapes = extractShapes(scaled(await loadImg(smallUrl(u, REF_W)), REF_W));
+            shapes = extractShapes(scaled(await loadImg(smallUrl(u, REF_W)), REF_W), isScreen.has(u));
             if (!u.startsWith('data:')) dbPut(key, shapes);
           } catch (e) { failed++; }
           await sleep(0);
