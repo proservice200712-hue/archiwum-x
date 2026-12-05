@@ -607,6 +607,7 @@
       const box = $('lt-load'); if (!box || all <= 3) return;
       const left = all - n, sec = n >= 4 ? Math.round((Date.now() - t0) / n * left / 1000) : 0;
       box.style.display = left > 0 ? 'block' : 'none';
+      if (left > 0 && !L.photo && $('lt-state')) $('lt-state').textContent = '';      // bez starego „Gotowe” pod paskiem
       box.querySelector('i').style.width = (n / all * 100).toFixed(1) + '%';
       box.querySelector('span').textContent = left > 0
         ? `Wczytuję bibliotekę kształtów · zostało ${left} z ${all} zdjęć${sec > 0 ? ` · ok. ${sec < 60 ? sec + ' s' : Math.ceil(sec / 60) + ' min'}` : ''}`
