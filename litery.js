@@ -513,6 +513,11 @@
   #letterModal .lt-num{width:84px;margin:0;padding:5px 8px}
   #lt-photo{display:block;max-width:100%;max-height:42vh;margin:10px auto 0;touch-action:manipulation;cursor:crosshair;background:#111}
   #lt-state{font-size:.82rem;color:var(--gray);margin-top:10px;text-align:center}
+  #lt-load{position:relative;height:26px;margin-top:10px;background:#e6f4ea;border:1.5px solid #16a34a;overflow:hidden}
+  #lt-load i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#16a34a,#22c55e);transition:width .25s ease}
+  #lt-load i::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(45deg,rgba(255,255,255,.18) 0 10px,transparent 10px 20px);animation:ltStripes 1s linear infinite}
+  #lt-load span{position:relative;display:block;text-align:center;font-size:.78rem;font-weight:800;line-height:23px;color:#14532d;text-shadow:0 0 3px rgba(255,255,255,.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
+  @keyframes ltStripes{from{background-position:0 0}to{background-position:28px 0}}
   .lt-chip{border:1.5px solid var(--lightgray);background:#fff;padding:3px 12px;font-weight:800;font-size:.95rem;cursor:pointer}
   .lt-chip.on{background:#16a34a;border-color:#16a34a;color:#fff}
   .lt-card{display:flex;gap:10px;align-items:center;border:1.5px solid var(--lightgray);padding:8px;margin-top:8px;cursor:pointer;text-align:left;background:#fff;width:100%;font-family:var(--font)}
@@ -547,6 +552,7 @@
       </div>
       <div class="lt-row" id="lt-guess"></div>
     </div>
+    <div id="lt-load" style="display:none"><i></i><span></span></div>
     <div id="lt-state"></div>
     <div id="lt-results"></div>
   </div>`;
@@ -596,10 +602,18 @@
   function prepare() {
     if (preparing) return preparing;
     L.indexing = true;
+    const t0 = Date.now();
     preparing = buildIndex((n, all) => {
-      if (all > 3 && $('lt-state')) $('lt-state').textContent = `Przygotowuję kształty ze zdjęć eksponatów… ${n} / ${all}` + (n < all ? '' : ' ✓');
+      const box = $('lt-load'); if (!box || all <= 3) return;
+      const left = all - n, sec = n >= 4 ? Math.round((Date.now() - t0) / n * left / 1000) : 0;
+      box.style.display = left > 0 ? 'block' : 'none';
+      box.querySelector('i').style.width = (n / all * 100).toFixed(1) + '%';
+      box.querySelector('span').textContent = left > 0
+        ? `Wczytuję bibliotekę kształtów · zostało ${left} z ${all} zdjęć${sec > 0 ? ` · ok. ${sec < 60 ? sec + ' s' : Math.ceil(sec / 60) + ' min'}` : ''}`
+        : 'Biblioteka kształtów gotowa';
     }).then(failed => {
       L.indexing = false; preparing = null;
+      if ($('lt-load')) $('lt-load').style.display = 'none';
       if (!L.photo && $('lt-state')) $('lt-state').textContent = records.length
         ? `Gotowe — ${L.index.size} zdjęć do porównania.` + (failed ? ` (${failed} nie wczytano)` : '')
         : 'Brak eksponatów do porównania.';
